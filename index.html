@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>霓虹星空戰機</title>
+<style>
+body, html {
+margin: 0;
+padding: 0;
+width: 100%;
+height: 100%;
+background-color: #050510;
+overflow: hidden;
+font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+color: white;
+}
+#gameCanvas {
+display: block;
+margin: 0 auto;
+background: radial-gradient(circle at center, #1a1a2e 0%, #000000 100%);
+}
+#ui {
+position: absolute;
+top: 0;
+left: 0;
+width: 100%;
+height: 100%;
+pointer-events: none;
+display: flex;
+flex-direction: column;
+justify-content: center;
+align-items: center;
+}
+#scoreBoard {
+position: absolute;
+top: 20px;
+left: 20px;
+font-size: 24px;
+font-weight: bold;
+text-shadow: 0 0 10px #00ffff;
+pointer-events: auto;
+}
+#gameOverScreen {
+display: none;
+text-align: center;
+background: rgba(0, 0, 0, 0.8);
+padding: 40px;
+border-radius: 15px;
+border: 2px solid #ff0055;
+box-shadow: 0 0 20px #ff0055;
+pointer-events: auto;
+}
+h1 {
+margin: 0 0 20px 0;
+font-size: 48px;
+color: #ff0055;
+text-shadow: 0 0 20px #ff0055;
+}
+p {
+font-size: 20px;
+margin-bottom: 30px;
+}
+button {
+padding: 10px 30px;
+font-size: 20px;
+background-color: transparent;
+color: #00ffff;
+border: 2px solid #00ffff;
+border-radius: 5px;
+cursor: pointer;
+transition: all 0.3s;
+box-shadow: 0 0 10px #00ffff inset, 0 0 10px #00ffff;
+}
+button:hover {
+background-color: #00ffff;
+color: #000;
+}
+#controlsHelp {
+position: absolute;
+bottom: 20px;
+font-size: 14px;
+opacity: 0.6;
+}
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui">
+<div id="scoreBoard">分數: <span id="score">0</span></div>
+<div id="gameOverScreen">
+<h1>任務失敗</h1>
+<p>最終分數: <span id="finalScore">0</span></p>
+<button onclick="restartGame()">重新開始</button>
+</div>
+<div id="controlsHelp">操作方式：[W A S D] 或 [方向鍵] 移動 | [空白鍵] 射擊</div>
+</div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+const scoreElement = document.getElementById('score');
+const finalScoreElement = document.getElementById('finalScore');
+const gameOverScreen = document.getElementById('gameOverScreen');
+
+// 設定畫布大小
+canvas.width = 800;
+canvas.height = 600;
+
+// 遊戲狀態
+let score = 0;
+let isGameOver = false;
+let frameCount = 0;
+
+// 按鍵追蹤
+const keys = {};
+window.addEventListener('keydown', e => keys[e.code] = true);
+window.addEventListener('keyup', e => keys[e.code] = false);
+
+// --- 類別定義 ---
+
+class Player {
+constructor() {
+this.width = 40;
+this.height = 40;
+this.x = canvas.width / 2;
+this.y = canvas.height - 60;
+this.speed = 6;
+this.color = '#00ffff';
+this.lastShot = 0;
+this.fireRate = 15; // 射擊間隔幀數
+}
+
+update() {
+if (keys['ArrowLeft'] || keys['KeyA']) this.x -= this.speed;
+if (keys['ArrowRight'] || keys['KeyD']) this.x += this.speed;
+if (keys['ArrowUp'] || keys['KeyW']) this.y -= this.speed;
+if (keys['ArrowDown'] || keys['KeyS']) this.y += this.speed;
+
+// 邊界限制
+this.x = Math.max(this.width/2, Math.min(canvas.width - this.width/2, this.x));
+this.y = Math.max(this.height/2, Math.min(canvas.height - this.height/2, this.y));
+
+// 射擊
+if (keys['Space'] && frameCount - this.lastShot > this.fireRate) {
+bullets.push(new Bullet(this.x, this.y - this.height/2));
+this.lastShot = frameCount;
+}
+}
+
+draw() {
+ctx.save();
+ctx.translate(this.x, this.y);
+
+// 繪製戰機外觀 (發光效果)
+ctx.shadowBlur = 15;
+ctx.shadowColor = this.color;
+ctx.fillStyle = '#ffffff';
+
+ctx.beginPath();
+ctx.moveTo(0, -this.height/2); // 機鼻
+ctx.lineTo(this.width/2, this.height/2); // 右翼
+ctx.lineTo(0, this.height/4); // 尾部凹槽
+ctx.lineTo(-this.width/2, this.height/2); // 左翼
+ctx.closePath();
+ctx.fill();
+
+// 引擎火焰
+if (keys['ArrowUp'] || keys['KeyW']) {
+ctx.fillStyle = '#ff8800';
+ctx.shadowColor = '#ff0000';
+ctx.beginPath();
+ctx.moveTo(-10, this.height/4);
+ctx.lineTo(10, this.height/4);
+ctx.lineTo(0, this.height/2 + Math.random() * 15 + 10);
+ctx.closePath();
+ctx.fill();
+}
+
+ctx.restore();
+}
+}
+
+class Bullet {
+constructor(x, y) {
+this.x = x;
+this.y = y;
+this.width = 4;
+this.height = 20;
+this.speed = 12;
+this.color = '#ffff00';
+this.markedForDeletion = false;
+}
+update() {
+this.y -= this.speed;
+if (this.y < 0) this.markedForDeletion = true;
+}
+draw() {
+ctx.save();
+ctx.shadowBlur = 10;
+ctx.shadowColor = this.color;
+ctx.fillStyle = '#ffffff';
+ctx.fillRect(this.x - this.width/2, this.y, this.width, this.height);
+ctx.restore();
+}
+}
+
+class Enemy {
+constructor() {
+this.width = 40;
+this.height = 40;
+this.x = Math.random() * (canvas.width - this.width) + this.width/2;
+this.y = -50;
+this.speed = Math.random() * 2 + 2 + (score * 0.05); // 隨分數加速
+this.color = '#ff0055';
+this.markedForDeletion = false;
+this.hp = 1;
+}
+update() {
+this.y += this.speed;
+if (this.y > canvas.height + 50) this.markedForDeletion = true;
+}
+draw() {
+ctx.save();
+ctx.translate(this.x, this.y);
+ctx.shadowBlur = 15;
+ctx.shadowColor = this.color;
+ctx.fillStyle = '#220011';
+ctx.strokeStyle = this.color;
+ctx.lineWidth = 3;
+
+ctx.beginPath();
+ctx.moveTo(0, this.height/2);
+ctx.lineTo(this.width/2, -this.height/4);
+ctx.lineTo(-this.width/2, -this.height/4);
+ctx.closePath();
+ctx.fill();
+ctx.stroke();
+
+ctx.restore();
+}
+}
+
+class Particle {
+constructor(x, y, color) {
+this.x = x;
+this.y = y;
+this.size = Math.random() * 4 + 2;
+this.speedX = Math.random() * 6 - 3;
+this.speedY = Math.random() * 6 - 3;
+this.color = color;
+this.life = 1.0;
+this.decay = Math.random() * 0.05 + 0.02;
+}
+update() {
+this.x += this.speedX;
+this.y += this.speedY;
+this.life -= this.decay;
+}
+draw() {
+ctx.save();
+ctx.globalAlpha = this.life;
+ctx.fillStyle = this.color;
+ctx.shadowBlur = 5;
+ctx.shadowColor = this.color;
+ctx.beginPath();
+ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+}
+}
+
+class Star {
+constructor() {
+this.x = Math.random() * canvas.width;
+this.y = Math.random() * canvas.height;
+this.size = Math.random() * 2;
+this.speed = Math.random() * 3 + 0.5;
+this.opacity = Math.random();
+}
+update() {
+this.y += this.speed;
+if (this.y > canvas.height) {
+this.y = 0;
+this.x = Math.random() * canvas.width;
+}
+}
+draw() {
+ctx.fillStyle = `rgba(255, 255, 255, ${this.opacity})`;
+ctx.beginPath();
+ctx.arc(this.x, this.y, this.size, 0, Math.PI*2);
+ctx.fill();
+}
+}
+
+// --- 遊戲變數初始化 ---
+let player;
+let bullets = [];
+let enemies = [];
+let particles = [];
+let stars = [];
+
+function init() {
+player = new Player();
+bullets = [];
+enemies = [];
+particles = [];
+stars = [];
+for(let i=0; i<100; i++) stars.push(new Star());
+score = 0;
+scoreElement.innerText = score;
+isGameOver = false;
+frameCount = 0;
+gameOverScreen.style.display = 'none';
+animate();
+}
+
+function createExplosion(x, y, color) {
+for(let i=0; i<15; i++) {
+particles.push(new Particle(x, y, color));
+}
+}
+
+// 碰撞偵測 (AABB)
+function checkCollision(rect1, rect2) {
+return (
+rect1.x - rect1.width/2 < rect2.x + rect2.width/2 &&
+rect1.x + rect1.width/2 > rect2.x - rect2.width/2 &&
+rect1.y - rect1.height/2 < rect2.y + rect2.height/2 &&
+rect1.y + rect1.height/2 > rect2.y - rect2.height/2
+);
+}
+
+// --- 遊戲主迴圈 ---
+function animate() {
+if (isGameOver) return;
+ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+// 星空背景
+stars.forEach(star => {
+star.update();
+star.draw();
+});
+
+// 敵機生成邏輯
+if (frameCount % 60 === 0 || Math.random() < 0.02 + (score * 0.0005)) {
+enemies.push(new Enemy());
+}
+
+// 更新與繪製子彈
+for (let i = bullets.length - 1; i >= 0; i--) {
+bullets[i].update();
+bullets[i].draw();
+if (bullets[i].markedForDeletion) bullets.splice(i, 1);
+}
+
+// 更新與繪製敵人，以及碰撞偵測
+for (let i = enemies.length - 1; i >= 0; i--) {
+enemies[i].update();
+enemies[i].draw();
+
+// 檢查玩家與敵人碰撞 (遊戲結束)
+if (checkCollision(player, enemies[i])) {
+createExplosion(player.x, player.y, '#00ffff');
+createExplosion(enemies[i].x, enemies[i].y, '#ff0055');
+isGameOver = true;
+setTimeout(showGameOver, 500); // 延遲顯示結算畫面讓玩家看爆炸
+}
+
+// 檢查子彈與敵人碰撞
+for (let j = bullets.length - 1; j >= 0; j--) {
+if (enemies[i] && checkCollision(bullets[j], enemies[i])) {
+createExplosion(enemies[i].x, enemies[i].y, '#ff0055');
+enemies[i].markedForDeletion = true;
+bullets[j].markedForDeletion = true;
+score += 10;
+scoreElement.innerText = score;
+}
+}
+
+if (enemies[i] && enemies[i].markedForDeletion) {
+enemies.splice(i, 1);
+}
+}
+
+// 更新與繪製粒子
+for (let i = particles.length - 1; i >= 0; i--) {
+particles[i].update();
+particles[i].draw();
+if (particles[i].life <= 0) particles.splice(i, 1);
+}
+
+// 玩家更新與繪製
+if (!isGameOver) {
+player.update();
+player.draw();
+}
+
+frameCount++;
+requestAnimationFrame(animate);
+}
+
+function showGameOver() {
+finalScoreElement.innerText = score;
+gameOverScreen.style.display = 'block';
+}
+
+function restartGame() {
+init();
+}
+
+// 啟動遊戲
+init();
+</script>
+</body>
+</html>
